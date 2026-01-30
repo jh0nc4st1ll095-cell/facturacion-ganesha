@@ -11,7 +11,7 @@ from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT
 
-# --- CONFIGURACIÓN ---
+# --- CONFIGURACIÓN OPTIMIZADA ---
 st.set_page_config(page_title="Ganesha - Remisiones Pro", layout="centered")
 
 def dec(x): return Decimal(str(x))
@@ -103,18 +103,16 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.drawString(right-52*mm, y_pie-1*mm, "TOTAL")
     c.drawRightString(right-3*mm, y_pie-1*mm, fmt_number(datos['total']))
     
-    # --- OBSERVACIONES CON SALTO DE LÍNEA ---
+    # Observaciones
     y_pie -= 8*mm
     if datos['obs']:
         c.setFillColor(colors.black)
         c.setFont("Helvetica-Bold", 8)
         c.drawString(left, y_pie, "OBSERVACIONES:")
-        
-        # Ajuste para detectar saltos de línea (reemplaza \n por <br/> para ReportLab)
         texto_obs = clean_text(datos['obs']).replace('\n', '<br/>')
         estilo_obs = ParagraphStyle('ObsStyle', fontName='Helvetica', fontSize=8, leading=10)
         p_obs = Paragraph(texto_obs, estilo_obs)
-        w_p, h_p = p_obs.wrap(right-left-60*mm, 30*mm) # Deja espacio para no chocar con el Total
+        w_p, h_p = p_obs.wrap(right-left-60*mm, 30*mm)
         p_obs.drawOn(c, left, y_pie - h_p - 1*mm)
         y_pie -= (h_p + 5*mm)
     
@@ -122,10 +120,8 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     y_firmas = y_pie - 15*mm
     c.setFillColor(AZUL_OSCURO); c.setFont("Helvetica-Bold", 9)
     c.drawString(left, y_firmas, "ENTREGA CONFORME"); c.drawString(right-70*mm, y_firmas, "RECIBE CONFORME")
-    
     y_linea = y_firmas - 15*mm
     c.setStrokeColor(AZUL_OSCURO); c.line(left, y_linea, left+65*mm, y_linea); c.line(right-65*mm, y_linea, right, y_linea)
-    
     c.setFillColor(colors.black); c.setFont("Helvetica", 7)
     c.drawString(left, y_linea-4*mm, "Nombre y Firma del Transportador/Despachador")
     c.drawString(right-65*mm, y_linea-4*mm, "Nombre y Firma del Cliente/Receptor")
@@ -138,10 +134,8 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
         "1. Recepción y Conformidad:",
         "- El cliente o receptor debe revisar la mercancía antes de firmar.",
         "- La firma en 'Recibe Conforme' certifica que los productos se entregaron completos y sin defectos físicos visibles.",
-        "- No se aceptarán reclamos por daños físicos o estéticos luego de firmada la remisión.",
         "2. Uso de la Garantía:",
-        "- La garantía cubre únicamente defectos de fabricación (5 años para el colchón, 1 año para la base) y no aplica por mal uso, derrames o limpieza inadecuada.",
-        "- Para hacer efectiva la garantía, es indispensable presentar esta remisión."
+        "- La garantía cubre únicamente defectos de fabricación (5 años para el colchón, 1 año para la base)."
     ]
     for linea in condiciones:
         c.drawString(left, y_garantia, linea)
@@ -150,37 +144,35 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.showPage(); c.save()
     return file_path
 
-# --- INTERFAZ STREAMLIT ---
-st.title("🛌 Ganesha: Generador de Remisiones")
+# --- INTERFAZ STREAMLIT OPTIMIZADA PARA MÓVIL ---
+st.title("🛌 Ganesha: Remisiones")
 
-with st.expander("👤 Información del Cliente", expanded=True):
-    col1, col2 = st.columns(2)
-    cli_nom = col1.text_input("Nombre Completo")
-    cli_doc = col1.text_input("CC / NIT")
-    vendedor = col1.text_input("Vendedor")
-    cli_dir = col2.text_input("Dirección de Entrega")
-    cli_tel = col2.text_input("Teléfono de Contacto")
+# Sección de Cliente siempre abierta o fuera de expander para móvil
+with st.container():
+    st.subheader("👤 Datos del Cliente")
+    cli_nom = st.text_input("Nombre Completo")
+    col_c1, col_c2 = st.columns(2)
+    cli_doc = col_c1.text_input("CC / NIT")
+    vendedor = col_c2.text_input("Vendedor")
+    cli_dir = st.text_input("Dirección de Entrega")
+    cli_tel = st.text_input("Teléfono")
 
-st.subheader("📦 Detalles de los Productos")
+st.subheader("📦 Productos")
 df_init = pd.DataFrame([{"Producto": "", "Cant": 1, "Precio": 0}])
-tabla_prod = st.data_editor(df_init, num_rows="dynamic", hide_index=True,
-    column_config={
-        "Producto": st.column_config.TextColumn("Producto", width="large"),
-        "Cant": st.column_config.NumberColumn("Cant", min_value=1, default=1),
-        "Precio": st.column_config.NumberColumn("Precio ($)", min_value=0),
-    })
+tabla_prod = st.data_editor(df_init, num_rows="dynamic", hide_index=True, use_container_width=True)
 
-# Campo de texto multilínea
-observaciones = st.text_area("Observaciones", height=100, help="Notas adicionales con saltos de línea")
+st.subheader("📝 Detalles de Remisión")
+num_rem = st.text_input("N° Remisión", value=f"RM-{datetime.now().strftime('%Y%m')}-01")
+f_pago  = st.selectbox("Pago", ["Efectivo", "Transferencia", "Datafono", "Crédito"])
+observaciones = st.text_area("Observaciones")
 
-with st.expander("📝 Otros Detalles"):
-    num_rem = st.text_input("Número de Remisión", value=f"RM-{datetime.now().strftime('%Y%m')}-01")
-    f_pago  = st.selectbox("Forma de Pago", ["Efectivo", "Transferencia", "Datafono", "Crédito"])
+# Espacio extra para que el teclado no tape el botón
+st.write("")
 
-if st.button("🛌 Generar PDF"):
+if st.button("🛌 Generar PDF", use_container_width=True):
     items_validos = tabla_prod[tabla_prod["Producto"] != ""]
     if items_validos.empty or not cli_nom:
-        st.warning("Completa los datos necesarios.")
+        st.warning("Completa el nombre y productos.")
     else:
         items_lista = []
         total_f = Decimal("0")
@@ -198,4 +190,4 @@ if st.button("🛌 Generar PDF"):
         
         pdf = generar_pdf_remision(datos)
         with open(pdf, "rb") as f:
-            st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
+            st.download_button("📥 Descargar PDF", f, file_name=f"{num_rem}.pdf", use_container_width=True)
