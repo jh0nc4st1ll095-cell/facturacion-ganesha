@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import os, tempfile, re
-from datetime import datetime
+from datetime import datetime  # Importación necesaria corregida
 from decimal import Decimal
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -27,7 +27,6 @@ def clean_text(s):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s)).strip()
 
 def generar_pdf_remision(datos, logo_path="logo.png"):
-    # COLORES EXACTOS DEL DISEÑO
     AZUL_OSCURO = colors.HexColor("#08448F")
     AZUL_CLARO = colors.HexColor("#4673AB")
     
@@ -37,7 +36,7 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     W, H = A4
     left, right = 15*mm, W-15*mm
     
-    # 1. Banda Superior (Azul Oscuro)
+    # 1. Banda Superior
     c.setFillColor(AZUL_OSCURO)
     c.rect(left, H-28*mm, right-left, 16*mm, stroke=0, fill=1)
     
@@ -57,7 +56,7 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.drawString(left, y-4*mm, "Dirección: Calle 18 # 11 Este 84 Sur, Mosquera, Cundinamarca")
     c.drawString(left, y-8*mm, "Correo: jclivingstore23@gmail.com | Teléfono: 322-913-7616")
     
-    # Caja de Remisión (Derecha)
+    # Caja de Remisión
     c.setStrokeColor(AZUL_OSCURO)
     c.roundRect(right-90*mm, y-8*mm, 90*mm, 20*mm, 4, stroke=1)
     c.setFont("Helvetica-Bold", 11); c.drawCentredString(right-45*mm, y+5*mm, "REMISIÓN DE MERCANCÍA")
@@ -75,7 +74,7 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.drawString(left, y-12*mm, f"Teléfono: {datos['cliente']['tel']}")
     c.drawRightString(right, y-12*mm, f"Vendedor: {datos['vendedor']}")
     
-    # 4. Tabla de Items (Diseño de columnas solicitado)
+    # 4. Tabla de Items
     y -= 25*mm
     data = [["Concepto", "Cantidad", "Precio", "Total"]]
     for it in datos["items"]:
@@ -93,41 +92,55 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     tw, th = table.wrapOn(c, left, y); table.drawOn(c, left, y-th)
     
     # 5. Observaciones y Totales
-    y = y - th - 8*mm
+    y_pie = y - th - 8*mm
     c.setFont("Helvetica-Bold", 9)
-    c.drawString(left, y, f"Forma de pago: {datos['pago']}")
+    c.drawString(left, y_pie, f"Forma de pago: {datos['pago']}")
     
-    # Caja de Observaciones
     if datos['obs']:
-        y -= 6*mm
-        c.setFont("Helvetica-Bold", 8); c.drawString(left, y, "OBSERVACIONES:")
-        c.setFont("Helvetica", 8); y -= 4*mm
-        c.drawString(left, y, datos['obs'][:120]) # Límite de caracteres para no romper el diseño
+        c.setFont("Helvetica", 8)
+        c.drawString(left, y_pie-5*mm, f"Observaciones: {datos['obs']}")
     
     # Caja Total
     c.setFillColor(AZUL_OSCURO)
-    c.rect(right-55*mm, y-4*mm, 55*mm, 10*mm, fill=1, stroke=0)
+    c.rect(right-55*mm, y_pie-4*mm, 55*mm, 10*mm, fill=1, stroke=0)
     c.setFillColor(colors.white); c.setFont("Helvetica-Bold", 11)
-    c.drawString(right-52*mm, y-1*mm, "TOTAL")
-    c.drawRightString(right-3*mm, y-1*mm, fmt_number(datos['total']))
+    c.drawString(right-52*mm, y_pie-1*mm, "TOTAL")
+    c.drawRightString(right-3*mm, y_pie-1*mm, fmt_number(datos['total']))
     
     # 6. Bloque de Firmas
-    y -= 22*mm
+    y_firmas = y_pie - 25*mm
     c.setFillColor(AZUL_OSCURO); c.setFont("Helvetica-Bold", 9)
-    c.drawString(left, y, "ENTREGA CONFORME"); c.drawString(right-70*mm, y, "RECIBE CONFORME")
-    y -= 15*mm
-    c.setStrokeColor(AZUL_OSCURO); c.line(left, y, left+65*mm, y); c.line(right-65*mm, y, right, y)
+    c.drawString(left, y_firmas, "ENTREGA CONFORME"); c.drawString(right-70*mm, y_firmas, "RECIBE CONFORME")
+    
+    y_linea = y_firmas - 15*mm
+    c.setStrokeColor(AZUL_OSCURO); c.line(left, y_linea, left+65*mm, y_linea); c.line(right-65*mm, y_linea, right, y_linea)
     
     c.setFillColor(colors.black); c.setFont("Helvetica", 7)
-    c.drawString(left, y-4*mm, "Nombre y Firma del Transportador/Despachador")
-    c.drawString(right-65*mm, y-4*mm, "Nombre y Firma del Cliente/Receptor")
+    c.drawString(left, y_linea-4*mm, "Nombre y Firma del Transportador/Despachador")
+    c.drawString(left, y_linea-8*mm, "C.C.")
+    c.drawString(left+35*mm, y_linea-8*mm, "Fecha y Hora de Entrega:")
     
-    # 7. Garantía
-    y -= 25*mm
-    c.setFont("Helvetica-Bold", 9); c.drawString(left, y, "CONDICIONES DE ENTREGA Y GARANTÍA")
-    c.setFont("Helvetica", 7); y -= 4*mm
-    c.drawString(left, y, "1. Revisar mercancía antes de firmar. 2. Garantía: 5 años colchón, 1 año base (fabricación).")
-    c.drawString(left, y-3.5*mm, "3. Indispensable presentar esta remisión para cualquier trámite.")
+    c.drawString(right-65*mm, y_linea-4*mm, "Nombre y Firma del Cliente/Receptor")
+    c.drawString(right-65*mm, y_linea-8*mm, "C.C.:")
+    c.drawString(right-30*mm, y_linea-8*mm, "Fecha y Hora de Recibido:")
+    
+    # 7. Garantía (Restaurada exactamente del PDF enviado)
+    y_garantia = y_linea - 20*mm
+    c.setFont("Helvetica-Bold", 9); c.drawString(left, y_garantia, "CONDICIONES DE ENTREGA Y GARANTÍA")
+    c.setFont("Helvetica", 7)
+    y_garantia -= 4*mm
+    condiciones = [
+        "1. Recepción y Conformidad:",
+        "- El cliente o receptor debe revisar la mercancía antes de firmar.",
+        "- La firma en 'Recibe Conforme' certifica que los productos se entregaron completos y sin defectos físicos visibles.",
+        "- No se aceptarán reclamos por daños físicos o estéticos luego de firmada la remisión.",
+        "2. Uso de la Garantía:",
+        "- La garantía cubre únicamente defectos de fabricación (5 años para el colchón, 1 año para la base) y no aplica por mal uso, derrames o limpieza inadecuada.",
+        "- Para hacer efectiva la garantía, es indispensable presentar esta remisión."
+    ]
+    for linea in condiciones:
+        c.drawString(left, y_garantia, linea)
+        y_garantia -= 3.5*mm
         
     c.showPage(); c.save()
     return file_path
@@ -144,22 +157,19 @@ with st.expander("👤 Información del Cliente", expanded=True):
     cli_tel = col2.text_input("Teléfono de Contacto")
 
 st.subheader("📦 Detalles de los Productos")
-st.info("Escribe directamente en la tabla. Agrega filas con el botón '+' al final de la misma.")
-
-# Tabla editable para evitar el uso del carácter |
-df_items = pd.DataFrame([{"Producto": "", "Cant": 1, "Precio": 0}])
+df_init = pd.DataFrame([{"Producto": "", "Cant": 1, "Precio": 0}])
 tabla_prod = st.data_editor(
-    df_items,
+    df_init,
     num_rows="dynamic",
     column_config={
-        "Producto": st.column_config.TextColumn("Descripción", width="large"),
+        "Producto": st.column_config.TextColumn("Producto/Concepto", width="large"),
         "Cant": st.column_config.NumberColumn("Cant", min_value=1, default=1),
         "Precio": st.column_config.NumberColumn("Precio ($)", min_value=0),
     },
     hide_index=True,
 )
 
-obs = st.text_area("Observaciones adicionales", placeholder="Ej: Entregar después de las 2:00 PM...")
+observaciones = st.text_area("Observaciones", help="Notas adicionales que aparecerán en el PDF")
 
 with st.expander("📝 Otros Detalles"):
     num_rem = st.text_input("Número de Remisión", value=f"RM-{datetime.now().strftime('%Y%m')}-01")
@@ -167,30 +177,24 @@ with st.expander("📝 Otros Detalles"):
 
 if st.button("🛌 Generar PDF Profesional"):
     items_validos = tabla_prod[tabla_prod["Producto"] != ""]
-    
     if items_validos.empty or not cli_nom:
-        st.warning("Por favor completa el nombre del cliente y agrega productos.")
+        st.warning("Completa el nombre y agrega productos.")
     else:
         items_lista = []
         total_final = Decimal("0")
         for _, row in items_validos.iterrows():
             sub = dec(row["Cant"]) * dec(row["Precio"])
             total_final += sub
-            items_lista.append({
-                "desc": clean_text(row["Producto"]),
-                "qty": row["Cant"],
-                "price": row["Precio"],
-                "amount": sub
-            })
+            items_lista.append({"desc": clean_text(row["Producto"]), "qty": row["Cant"], "price": row["Precio"], "amount": sub})
 
-        datos_final = {
+        datos = {
             "cliente": {"nombre": cli_nom.upper(), "doc": cli_doc, "dir": cli_dir, "tel": cli_tel},
             "items": items_lista, "total": total_final, "numero": num_rem, 
             "fecha": datetime.now().strftime("%d-%m-%Y"),
-            "pago": f_pago, "vendedor": vendedor, "obs": obs
+            "pago": f_pago, "vendedor": vendedor, "obs": observaciones
         }
         
-        path_pdf = generar_pdf_remision(datos_final)
+        path_pdf = generar_pdf_remision(datos)
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
-        st.success("¡PDF generado con el diseño correcto!")
+        st.success("¡PDF generado!")
