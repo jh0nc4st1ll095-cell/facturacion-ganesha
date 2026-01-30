@@ -1,6 +1,7 @@
 import streamlit as st
+import pandas as pd
 import os, tempfile, re
-from datetime import datetime  # <--- ESTA LÍNEA ES LA QUE FALTABA
+from datetime import datetime
 from decimal import Decimal
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -14,6 +15,7 @@ st.set_page_config(page_title="Ganesha - Remisiones Pro", layout="centered")
 def dec(x): return Decimal(str(x))
 
 def fmt_number(value):
+    """Formato colombiano: 1'210.000"""
     value = dec(value)
     s = f"{int(value):,}".replace(",", "'")
     parts = s.split("'")
@@ -23,17 +25,6 @@ def fmt_number(value):
 
 def clean_text(s):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s)).strip()
-
-def parse_items(text):
-    items, subtotal = [], Decimal("0")
-    for line in (text or "").strip().splitlines():
-        parts = [p.strip() for p in line.split("|")]
-        if len(parts) == 3:
-            desc, qty, price = parts[0], dec(parts[1]), dec(parts[2])
-            amount = qty * price
-            subtotal += amount
-            items.append({"desc": clean_text(desc), "qty": qty, "price": price, "amount": amount})
-    return items, subtotal
 
 def generar_pdf_remision(datos, logo_path="logo.png"):
     AZUL_OSCURO = colors.HexColor("#08448F")
@@ -54,13 +45,12 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.setFont("Helvetica-Bold", 14)
     c.drawString(left+45*mm, H-20*mm, "COLCHONES GANESHA")
     
-    # 2. Datos Empresa
+    # 2. Datos Empresa y Cliente
     c.setFillColor(colors.black)
     y = H - 38*mm
     c.setFont("Helvetica-Bold", 10); c.drawString(left, y, "DATOS DE LA EMPRESA")
     c.setFont("Helvetica", 8); y -= 4*mm
     c.drawString(left, y, "NIT: 7313764-2")
-    c.drawString(left, y-4*mm, "Calle 18 # 11 Este 84 Sur, Mosquera, Cundinamarca")
     
     # Caja de Remisión
     c.setStrokeColor(AZUL_OSCURO)
@@ -68,20 +58,18 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.setFont("Helvetica-Bold", 11); c.drawCentredString(right-45*mm, y+5*mm, "REMISIÓN DE MERCANCÍA")
     c.setFont("Helvetica", 9)
     c.drawString(right-86*mm, y-2*mm, f"N°: {datos['numero']}")
-    c.drawRightString(right-4*mm, y-2*mm, f"Fecha de emisión: {datos['fecha']}")
+    c.drawRightString(right-4*mm, y-2*mm, f"Fecha: {datos['fecha']}")
     
-    # 3. Datos Cliente
-    y -= 22*mm
+    y -= 25*mm
     c.setFont("Helvetica-Bold", 10); c.drawString(left, y, "DATOS DEL CLIENTE")
     c.setFont("Helvetica", 9); y -= 5*mm
     c.drawString(left, y, f"Nombre: {datos['cliente']['nombre']}")
     c.drawString(left, y-4*mm, f"Documento: {datos['cliente']['doc']}")
     c.drawString(left, y-8*mm, f"Dirección: {datos['cliente']['dir']}")
-    c.drawString(left, y-12*mm, f"Teléfono: {datos['cliente']['tel']}")
-    c.drawRightString(right, y-12*mm, f"Vendedor: {datos['vendedor']}") # Campo Vendedor
+    c.drawRightString(right, y-8*mm, f"Vendedor: {datos['vendedor']}")
     
-    # 4. Tabla de Items
-    y -= 25*mm
+    # 3. Tabla de Items
+    y -= 20*mm
     data = [["Concepto", "Cantidad", "Precio", "Total"]]
     for it in datos["items"]:
         data.append([it["desc"], str(it["qty"]), fmt_number(it["price"]), fmt_number(it["amount"])])
@@ -97,49 +85,70 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     ]))
     tw, th = table.wrapOn(c, left, y); table.drawOn(c, left, y-th)
     
-    # 5. Totales
-    y = y - th - 8*mm
+    # 4. Total
+    y_total = y - th - 10*mm
     c.setFillColor(AZUL_OSCURO)
-    c.rect(right-55*mm, y-4*mm, 55*mm, 10*mm, fill=1, stroke=0)
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 11)
-    c.drawString(right-52*mm, y-1*mm, "TOTAL")
-    c.drawRightString(right-3*mm, y-1*mm, fmt_number(datos['total']))
-    
-    # 6. Firmas y Condiciones
-    y -= 20*mm
-    c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 9); c.drawString(left, y, "CONDICIONES DE GARANTÍA")
-    c.setFont("Helvetica", 7); y -= 4*mm
-    c.drawString(left, y, "5 años colchón, 1 año base. Presentar remisión para efectividad.")
+    c.rect(right-55*mm, y_total-4*mm, 55*mm, 10*mm, fill=1, stroke=0)
+    c.setFillColor(colors.white); c.setFont("Helvetica-Bold", 11)
+    c.drawString(right-52*mm, y_total-1*mm, "TOTAL")
+    c.drawRightString(right-3*mm, y_total-1*mm, fmt_number(datos['total']))
     
     c.showPage(); c.save()
     return file_path
 
 # --- INTERFAZ STREAMLIT ---
-st.title("🛌 Ganesha: Generador de Remisiones") # Icono de colchón
+st.title("🛌 Ganesha: Generador de Remisiones")
 
 with st.expander("👤 Información del Cliente", expanded=True):
     col1, col2 = st.columns(2)
     cli_nom = col1.text_input("Nombre Completo")
     cli_doc = col1.text_input("CC / NIT")
-    vendedor = col1.text_input("Vendedor") # Nuevo campo
+    vendedor = col1.text_input("Vendedor")
     cli_dir = col2.text_input("Dirección de Entrega")
     cli_tel = col2.text_input("Teléfono de Contacto")
 
-with st.expander("📦 Detalles de Venta"):
+st.subheader("📦 Detalles de los Productos")
+st.info("Escribe directamente en la tabla. Haz clic en el '+' para agregar más filas.")
+
+# Creamos la tabla editable
+df_init = pd.DataFrame([{"Producto": "", "Cant": 1, "Precio": 0}])
+tabla_prod = st.data_editor(
+    df_init,
+    num_rows="dynamic",
+    column_config={
+        "Producto": st.column_config.TextColumn("Producto/Concepto", width="large"),
+        "Cant": st.column_config.NumberColumn("Cant", min_value=1, default=1),
+        "Precio": st.column_config.NumberColumn("Precio Unitario ($)", min_value=0),
+    },
+    hide_index=True,
+)
+
+with st.expander("📝 Otros Detalles"):
     num_rem = st.text_input("Número de Remisión", value=f"RM-{datetime.now().strftime('%Y%m')}-01")
     f_pago  = st.selectbox("Forma de Pago", ["Efectivo", "Transferencia", "Datafono", "Crédito"])
-    items_raw = st.text_area("Productos (Nombre|Cantidad|Precio)")
 
-if st.button("🛌 Generar PDF Profesional"): # Icono de colchón
-    if not cli_nom or not items_raw:
-        st.warning("Completa el nombre y los productos.")
+if st.button("🛌 Generar PDF Profesional"):
+    # Limpiamos filas vacías
+    items_validos = tabla_prod[tabla_prod["Producto"] != ""]
+    
+    if items_validos.empty or not cli_nom:
+        st.warning("Completa el nombre del cliente y agrega al menos un producto.")
     else:
-        items, subtotal = parse_items(items_raw)
+        items_lista = []
+        total_final = Decimal("0")
+        for _, row in items_validos.iterrows():
+            sub = dec(row["Cant"]) * dec(row["Precio"])
+            total_final += sub
+            items_lista.append({
+                "desc": clean_text(row["Producto"]),
+                "qty": row["Cant"],
+                "price": row["Precio"],
+                "amount": sub
+            })
+
         datos = {
-            "empresa": {"nombre": "COLCHONES GANESHA", "nit": "7313764-2"},
             "cliente": {"nombre": cli_nom.upper(), "doc": cli_doc, "dir": cli_dir, "tel": cli_tel},
-            "items": items, "total": subtotal, "numero": num_rem, 
+            "items": items_lista, "total": total_final, "numero": num_rem, 
             "fecha": datetime.now().strftime("%d-%m-%Y"),
             "pago": f_pago, "vendedor": vendedor
         }
