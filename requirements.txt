@@ -1,5 +1,4 @@
 streamlit
-reportlab>=4.0.0
-Pillow>=10.4.0
 pandas
+reportlab
 st-gsheets-connection
