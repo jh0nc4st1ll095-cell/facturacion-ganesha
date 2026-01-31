@@ -10,6 +10,7 @@ from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle
 from streamlit_gsheets import GSheetsConnection
+import requests
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Ganesha - Remisiones Pro", layout="centered")
@@ -185,39 +186,35 @@ if st.button("🛌 Generar PDF"):
             "pago": f_pago, "vendedor": vendedor, "obs": observaciones
         }
         # --- BLOQUE DE GUARDADO ---
+       # --- BLOQUE DE GUARDADO POR WEBHOOK ---
         try:
-            # Creamos la nueva fila
-            nuevo_registro = pd.DataFrame([{
+            # PEGA AQUÍ LA URL QUE COPIASTE DE GOOGLE
+            url_webhook = "https://script.google.com/macros/s/AKfycby7jqYZpD_8whJ3rtj56URGZ9I-Bn6aT32BJzfeOu9DIgs02nbKC8a9qsRWl3V9fUo/exec" 
+            
+            payload = {
                 "Fecha": datos["fecha"],
-                "Numero_Remision": datos["numero"],
+                "Numero": datos["numero"],
                 "Cliente": datos["cliente"]["nombre"],
                 "Documento": datos["cliente"]["doc"],
                 "Vendedor": datos["vendedor"],
                 "Total": float(datos["total"]),
-                "Metodo_Pago": datos["pago"],
-                "Observaciones": datos["obs"]
-            }])
+                "Pago": datos["pago"],
+                "Obs": datos["obs"]
+            }
+            # Enviamos los datos al Excel
+            response = requests.post(url_webhook, json=payload)
             
-            # Leemos el histórico
-            df_actual = conn.read()
-            
-            # Limpiamos el DataFrame actual de columnas vacías para evitar el FutureWarning del log
-            df_actual = df_actual.dropna(axis=1, how='all')
-            
-            # Unimos los datos de forma segura
-            df_actualizado = pd.concat([df_actual, nuevo_registro], ignore_index=True)
-            
-            # Subimos al Sheet
-            conn.update(data=df_actualizado)
-            st.success("✅ ¡Histórico actualizado con éxito!")
-            
+            if response.status_code == 200:
+                st.success("✅ ¡Datos guardados en el histórico de Ganesha!")
+            else:
+                st.error("Error al conectar con el servidor de Google.")
         except Exception as e:
-            st.error(f"Error al guardar en Google Sheets: {e}")
-            st.info("Asegúrate de que las columnas en el Excel coincidan exactamente.")
+            st.error(f"Error de red: {e}")
             
         path_pdf = generar_pdf_remision(datos)
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
 
 
