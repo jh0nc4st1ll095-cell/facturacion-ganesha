@@ -131,8 +131,12 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.setFont("Helvetica", 7); y_garantia -= 4*mm
     condiciones = [
         "1. Recepción y Conformidad: El cliente debe revisar la mercancía antes de firmar.",
-        "2. Garantía: 5 años colchón, 1 año base (fabricación).",
-        "3. Indispensable presentar esta remisión para cualquier trámite."
+        "- El cliente o receptor debe revisar la mercancía antes de firmar.",
+        "- La firma en 'Recibe Conforme' certifica que los productos se entregaron completos y sin defectos físicos visibles.",
+        "- No se aceptarán reclamos por daños físicos o estéticos luego de firmada la remisión.",
+        "2. Uso de la Garantía:",
+        "- La garantía cubre únicamente defectos de fabricación (5 años para el colchón, 1 año para la base). y no aplica por mal uso, derrames o limpieza inadecuada.",
+        "- Para hacer efectiva la garantía, es indispensable presentar esta remisión.",
     ]
     for linea in condiciones:
         c.drawString(left, y_garantia, linea)
@@ -215,6 +219,7 @@ if st.button("🛌 Generar PDF"):
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
 
 
 
