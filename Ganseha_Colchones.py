@@ -186,31 +186,38 @@ if st.button("🛌 Generar PDF"):
         }
         # --- BLOQUE DE GUARDADO ---
         try:
-            # A. Creamos una "fila" (DataFrame) con la info del formulario
+            # Creamos la nueva fila
             nuevo_registro = pd.DataFrame([{
                 "Fecha": datos["fecha"],
                 "Numero_Remision": datos["numero"],
                 "Cliente": datos["cliente"]["nombre"],
+                "Documento": datos["cliente"]["doc"],
                 "Vendedor": datos["vendedor"],
-                "Total": float(datos["total"])
+                "Total": float(datos["total"]),
+                "Metodo_Pago": datos["pago"],
+                "Observaciones": datos["obs"]
             }])
             
-            # B. Leemos lo que ya hay en el Excel
+            # Leemos el histórico
             df_actual = conn.read()
             
-            # C. "Pegamos" la fila nueva al final de la tabla vieja
+            # Limpiamos el DataFrame actual de columnas vacías para evitar el FutureWarning del log
+            df_actual = df_actual.dropna(axis=1, how='all')
+            
+            # Unimos los datos de forma segura
             df_actualizado = pd.concat([df_actual, nuevo_registro], ignore_index=True)
             
-            # D. Subimos la tabla completa de regreso a Google
+            # Subimos al Sheet
             conn.update(data=df_actualizado)
-            
-            st.success("✅ ¡Guardado en el Histórico!") # Mensaje visual
+            st.success("✅ ¡Histórico actualizado con éxito!")
             
         except Exception as e:
-            st.error(f"Error de conexión: {e}")
+            st.error(f"Error al guardar en Google Sheets: {e}")
+            st.info("Asegúrate de que las columnas en el Excel coincidan exactamente.")
             
         path_pdf = generar_pdf_remision(datos)
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
 
