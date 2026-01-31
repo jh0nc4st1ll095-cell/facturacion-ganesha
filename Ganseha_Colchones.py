@@ -190,6 +190,19 @@ if st.button("🛌 Generar PDF"):
             "pago": f_pago, "vendedor": vendedor, "obs": observaciones
         }
         # --- BLOQUE DE GUARDADO ---
+        # 1. VALIDACIÓN DE DUPLICADOS
+        try:
+            # Traemos los números de remisión que ya existen en el Excel
+            # (Usamos la conexión que ya teníamos configurada)
+            df_historico = conn.read()
+            numeros_existentes = df_historico["Numero_Remision"].astype(str).tolist()
+
+            if datos["numero"] in numeros_existentes:
+                st.error(f"🚫 El número de remisión {datos['numero']} ya existe. Por favor, verifica el consecutivo.")
+                st.stop() # Esto detiene la ejecución: no guarda ni genera PDF
+        except Exception as e:
+            # Si el Excel está vacío o falla la lectura, dejamos pasar (es la primera venta)
+            pass
        # --- BLOQUE DE GUARDADO POR WEBHOOK ---
         try:
             # PEGA AQUÍ LA URL QUE COPIASTE DE GOOGLE
@@ -219,6 +232,7 @@ if st.button("🛌 Generar PDF"):
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
 
 
 
