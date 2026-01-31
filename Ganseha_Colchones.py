@@ -9,10 +9,11 @@ from reportlab.pdfgen import canvas
 from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle
+from streamlit_gsheets import GSheetsConnection
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Ganesha - Remisiones Pro", layout="centered")
-
+conn = st.connection("gsheets", type=GSheetsConnection)
 def dec(x): return Decimal(str(x))
 
 def fmt_number(value):
@@ -183,8 +184,33 @@ if st.button("🛌 Generar PDF"):
             "fecha": datetime.now().strftime("%d-%m-%Y"),
             "pago": f_pago, "vendedor": vendedor, "obs": observaciones
         }
-        
+        # --- BLOQUE DE GUARDADO ---
+        try:
+            # A. Creamos una "fila" (DataFrame) con la info del formulario
+            nuevo_registro = pd.DataFrame([{
+                "Fecha": datos["fecha"],
+                "Numero_Remision": datos["numero"],
+                "Cliente": datos["cliente"]["nombre"],
+                "Vendedor": datos["vendedor"],
+                "Total": float(datos["total"])
+            }])
+            
+            # B. Leemos lo que ya hay en el Excel
+            df_actual = conn.read()
+            
+            # C. "Pegamos" la fila nueva al final de la tabla vieja
+            df_actualizado = pd.concat([df_actual, nuevo_registro], ignore_index=True)
+            
+            # D. Subimos la tabla completa de regreso a Google
+            conn.update(data=df_actualizado)
+            
+            st.success("✅ ¡Guardado en el Histórico!") # Mensaje visual
+            
+        except Exception as e:
+            st.error(f"Error de conexión: {e}")
+            
         path_pdf = generar_pdf_remision(datos)
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
