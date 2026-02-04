@@ -8,9 +8,10 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle, Paragraph
-from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from streamlit_gsheets import GSheetsConnection
 import requests
+
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Ganesha - Remisiones Pro", layout="centered")
@@ -74,21 +75,48 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.drawRightString(right, y-12*mm, f"Vendedor: {datos['vendedor']}")
     
     # 4. Tabla de Items
+    # --- BLOQUE DE TABLA CORREGIDO ---
     y -= 25*mm
-    data = [["Concepto", "Cantidad", "Precio", "Total"]]
-    for it in datos["items"]:
-        data.append([it["desc"], str(it["qty"]), fmt_number(it["price"]), fmt_number(it["amount"])])
     
-    table = Table(data, colWidths=[90*mm, 20*mm, 35*mm, 35*mm])
+    # Creamos un estilo para que el texto del producto se ajuste solo
+    estilos = getSampleStyleSheet()
+    estilo_producto = ParagraphStyle(
+        'ProdStyle',
+        parent=estilos['Normal'],
+        fontSize=8,
+        leading=9, # Espacio entre líneas
+        alignment=0 # Alineado a la izquierda
+    )
+
+    # Encabezados de la tabla
+    data = [[Paragraph("<b>Concepto</b>", estilo_producto), "Cant", "Precio", "Total"]]
+    
+    for it in datos["items"]:
+        # Convertimos la descripción en un Paragraph para que detecte el ancho
+        desc_p = Paragraph(it["desc"], estilo_producto)
+        data.append([
+            desc_p, 
+            str(it["qty"]), 
+            fmt_number(it["price"]), 
+            fmt_number(it["amount"])
+        ])
+    
+    # Definimos anchos fijos para que no se muevan (Total 180mm aprox)
+    table = Table(data, colWidths=[95*mm, 20*mm, 32*mm, 33*mm])
+    
     table.setStyle(TableStyle([
         ('BACKGROUND', (0,0), (-1,0), AZUL_CLARO),
         ('TEXTCOLOR', (0,0), (-1,0), colors.white),
         ('FONT', (0,0), (-1,0), 'Helvetica-Bold'),
-        ('ALIGN', (1,1), (-1,-1), 'RIGHT'),
+        ('ALIGN', (1,1), (-1,-1), 'RIGHT'), # Cantidad, Precio y Total a la derecha
+        ('ALIGN', (0,0), (0,-1), 'LEFT'),   # Concepto a la izquierda
         ('GRID', (0,0), (-1,-1), 0.5, colors.lightgrey),
         ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
     ]))
-    tw, th = table.wrapOn(c, left, y); table.drawOn(c, left, y-th)
+    
+    tw, th = table.wrapOn(c, left, y)
+    table.drawOn(c, left, y-th)
+    # --------------------------------
     
     # 5. Totales y Observaciones con Saltos de Línea
     y_pie = y - th - 8*mm
@@ -232,6 +260,7 @@ if st.button("🛌 Generar PDF"):
         with open(path_pdf, "rb") as f:
             st.download_button("📥 Descargar Remisión PDF", f, file_name=f"{num_rem}.pdf")
         st.success("¡PDF generado!")
+
 
 
 
