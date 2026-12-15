@@ -9,6 +9,8 @@ from reportlab.pdfgen import canvas
 from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.utils import ImageReader
+from PIL import Image, ImageOps
 from streamlit_gsheets import GSheetsConnection
 import requests
 
@@ -29,6 +31,73 @@ def fmt_number(value):
 
 def clean_text(s):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s)).strip()
+
+# --- FOTOS DEL PRODUCTO ---
+FOTO_MAX_W  = 56*mm   # ancho máximo de cada foto en el PDF
+FOTO_MAX_H  = 45*mm   # alto máximo de cada foto en el PDF
+FOTO_GAP    = 4*mm    # espacio entre fotos
+FOTO_MAX_PX = 1200    # se reduce cada foto a este tamaño (PDF más liviano)
+FOTOS_MAX   = 6       # máximo de fotos por remisión
+MARGEN_INF  = 15*mm
+
+def preparar_foto(archivo):
+    """Abre una foto subida, corrige la rotación del celular, quita transparencias y la reduce."""
+    archivo.seek(0)
+    with Image.open(archivo) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            fondo = Image.new("RGB", im.size, (255, 255, 255))
+            fondo.paste(im, mask=im.getchannel("A"))
+            im = fondo
+        else:
+            im = im.convert("RGB")
+        im.thumbnail((FOTO_MAX_PX, FOTO_MAX_PX))
+        return im.copy()
+
+def asegurar_espacio(c, y, alto_necesario):
+    """Si lo que sigue no cabe en la hoja, pasa a una nueva y devuelve la nueva altura."""
+    if y - alto_necesario < MARGEN_INF:
+        c.showPage()
+        return A4[1] - 15*mm
+    return y
+
+def dibujar_fotos(c, fotos, y, left, right, color_titulo, color_borde):
+    """Dibuja las fotos en filas (hasta 3 por fila). Devuelve la nueva altura y."""
+    medidas = []
+    for im in fotos:
+        iw, ih = im.size
+        escala = min(FOTO_MAX_W/iw, FOTO_MAX_H/ih)
+        medidas.append((ImageReader(im), iw*escala, ih*escala))
+
+    # Agrupar en filas según el ancho disponible
+    filas, fila, ancho = [], [], 0
+    for m in medidas:
+        extra = m[1] + (FOTO_GAP if fila else 0)
+        if fila and ancho + extra > right - left:
+            filas.append(fila); fila, ancho = [], 0; extra = m[1]
+        fila.append(m); ancho += extra
+    if fila:
+        filas.append(fila)
+
+    y = asegurar_espacio(c, y, 6*mm + max(m[2] for m in filas[0]))
+    c.setFillColor(color_titulo); c.setFont("Helvetica-Bold", 10)
+    c.drawString(left, y, "IMAGEN DEL PRODUCTO")
+    c.setFillColor(colors.black)
+    y -= 3*mm
+
+    for fila in filas:
+        alto = max(m[2] for m in fila)
+        y = asegurar_espacio(c, y, alto + 2*mm)
+        x = left
+        for img, w, h in fila:
+            y_img = y - alto + (alto - h)/2
+            c.drawImage(img, x, y_img, width=w, height=h, mask="auto")
+            c.setStrokeColor(color_borde); c.setLineWidth(0.6)
+            c.rect(x, y_img, w, h, stroke=1, fill=0)
+            x += w + FOTO_GAP
+        y -= alto + FOTO_GAP
+    return y
 
 def generar_pdf_remision(datos, logo_path="logo.png"):
     AZUL_OSCURO = colors.HexColor("#08448F")
@@ -116,10 +185,15 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     
     tw, th = table.wrapOn(c, left, y)
     table.drawOn(c, left, y-th)
+    y = y - th
     # --------------------------------
-    
+
+    # 4b. Fotos del producto (opcional)
+    if datos.get("fotos"):
+        y = dibujar_fotos(c, datos["fotos"], y - 6*mm, left, right, AZUL_OSCURO, AZUL_CLARO)
+
     # 5. Totales y Observaciones con Saltos de Línea
-    y_pie = y - th - 8*mm
+    y_pie = asegurar_espacio(c, y - 8*mm, 12*mm)
     c.setFont("Helvetica-Bold", 9)
     c.drawString(left, y_pie, f"Forma de pago: {datos['pago']}")
     
@@ -144,7 +218,7 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
         y_pie -= (h_p + 5*mm)
     
     # 6. Firmas y Garantía (Exacto a tu PDF)
-    y_firmas = y_pie - 15*mm
+    y_firmas = asegurar_espacio(c, y_pie - 15*mm, 25*mm)
     c.setFillColor(AZUL_OSCURO); c.setFont("Helvetica-Bold", 9)
     c.drawString(left, y_firmas, "ENTREGA CONFORME"); c.drawString(right-70*mm, y_firmas, "RECIBE CONFORME")
     y_linea = y_firmas - 15*mm
@@ -154,7 +228,8 @@ def generar_pdf_remision(datos, logo_path="logo.png"):
     c.drawString(left, y_linea-4*mm, "Nombre y Firma del Transportador/Despachador")
     c.drawString(right-65*mm, y_linea-4*mm, "Nombre y Firma del Cliente/Receptor")
     
-    y_garantia = y_linea - 20*mm
+    y_garantia = asegurar_espacio(c, y_linea - 20*mm, 30*mm)
+    c.setFillColor(colors.black)
     c.setFont("Helvetica-Bold", 9); c.drawString(left, y_garantia, "CONDICIONES DE ENTREGA Y GARANTÍA")
     c.setFont("Helvetica", 7); y_garantia -= 4*mm
     condiciones = [
@@ -193,6 +268,27 @@ tabla_prod = st.data_editor(df_init, num_rows="dynamic", hide_index=True,
         "Precio": st.column_config.NumberColumn("Precio ($)", min_value=0),
     })
 
+st.subheader("📷 Imagen del producto (opcional)")
+fotos_subidas = st.file_uploader(
+    f"Sube una o varias fotos del producto (máx. {FOTOS_MAX})",
+    type=["png", "jpg", "jpeg", "webp"],
+    accept_multiple_files=True,
+    help="Desde el celular puedes tomar la foto directamente con la cámara.",
+)
+fotos_ok = []
+if fotos_subidas:
+    if len(fotos_subidas) > FOTOS_MAX:
+        st.warning(f"Solo se incluirán las primeras {FOTOS_MAX} fotos.")
+    for archivo in fotos_subidas[:FOTOS_MAX]:
+        try:
+            fotos_ok.append(preparar_foto(archivo))
+        except Exception:
+            st.warning(f"No se pudo leer '{archivo.name}'. ¿Es una imagen válida?")
+    if fotos_ok:
+        cols = st.columns(3)
+        for i, im in enumerate(fotos_ok):
+            cols[i % 3].image(im)
+
 observaciones = st.text_area("Observaciones", help="Soporta saltos de línea (Enter)")
 
 with st.expander("📝 Otros Detalles"):
@@ -215,7 +311,8 @@ if st.button("🛌 Generar PDF"):
             "cliente": {"nombre": cli_nom.upper(), "doc": cli_doc, "dir": cli_dir, "tel": cli_tel},
             "items": items_lista, "total": total_f, "numero": num_rem, 
             "fecha": datetime.now().strftime("%d-%m-%Y"),
-            "pago": f_pago, "vendedor": vendedor, "obs": observaciones
+            "pago": f_pago, "vendedor": vendedor, "obs": observaciones,
+            "fotos": fotos_ok
         }
         # --- BLOQUE DE GUARDADO ---
         # 1. VALIDACIÓN DE DUPLICADOS
